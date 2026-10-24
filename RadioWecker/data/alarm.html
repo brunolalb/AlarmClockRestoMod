@@ -225,15 +225,17 @@
               <div class="field full">
                 <label>Sound source</label>
                 <div class="source-toggle" role="group" aria-label="Sound source">
-                  <button id="sourceDefaultBtn" type="button" aria-pressed="true">Default</button>
-                  <button id="sourceSdBtn" type="button" aria-pressed="false" disabled title="Coming soon">SD Card</button>
+                  <button id="sourceInternalBtn" type="button" aria-pressed="true">Internal</button>
+                  <button id="sourceSdBtn" type="button" aria-pressed="false">SD</button>
+                  <button id="sourceUrlBtn" type="button" aria-pressed="false">URL</button>
                 </div>
               </div>
 
               <div class="field full">
-                <label for="soundFiles">Sound file</label>
+                <label id="soundFileLabel" for="soundFiles">Sound file</label>
                 <div id="soundDir" class="alarm-meta"></div>
                 <select id="soundFiles" name="soundFiles" size="6"></select>
+                <input id="soundUrl" name="soundUrl" type="url" maxlength="255" placeholder="https://example.com/alarm.mp3" hidden />
                 <div id="soundSelected" class="alarm-meta"></div>
               </div>
 
@@ -268,11 +270,14 @@
       const statusEl = document.getElementById("status");
       const fieldsEl = document.getElementById("alarmFields");
       const soundFilesEl = document.getElementById("soundFiles");
-      const sourceDefaultBtn = document.getElementById("sourceDefaultBtn");
+      const sourceInternalBtn = document.getElementById("sourceInternalBtn");
       const sourceSdBtn = document.getElementById("sourceSdBtn");
+      const sourceUrlBtn = document.getElementById("sourceUrlBtn");
+      const soundUrlEl = document.getElementById("soundUrl");
+      const soundFileLabelEl = document.getElementById("soundFileLabel");
       const soundDirEl = document.getElementById("soundDir");
       const soundSelectedEl = document.getElementById("soundSelected");
-      let soundInSd = false;
+      let soundSource = "Internal";
       let defaultFiles = [];
       let defaultFolders = [];
       let defaultRoot = "/";
@@ -296,7 +301,7 @@
           time_hour: 7,
           time_min: 0,
           snooze_min: 10,
-          sound_in_SD: false,
+          soundSource: "Internal",
           soundPath: "",
           soundStartAt: 0,
           soundVolume: 5,
@@ -371,8 +376,7 @@
         document.getElementById("enabled").checked = Boolean(alarm.enabled);
         document.getElementById("time").value = formattedTime(alarm);
         document.getElementById("snoozeMin").value = alarm.snooze_min ?? 10;
-        // SD source not implemented yet; always fall back to Default
-        setSoundSource(false, alarm.soundPath || "");
+        setSoundSource(alarm.soundSource || (alarm.sound_in_SD ? "SD" : "Internal"), alarm.soundPath || "");
         document.getElementById("soundStartAt").value = alarm.soundStartAt ?? 0;
         document.getElementById("soundVolume").value = alarm.soundVolume ?? 5;
 
@@ -408,9 +412,20 @@
           throw new Error("Sound volume must be between 0 and 65535");
         }
 
-        const soundPath = selectedSoundPath;
+        const soundPath = soundSource === "URL" ? soundUrlEl.value.trim() : selectedSoundPath;
         if (!soundPath) {
-          throw new Error("Select a sound file");
+          throw new Error(soundSource === "URL" ? "Enter a sound URL" : "Select a sound file");
+        }
+        if (soundSource === "URL") {
+          let parsedUrl;
+          try {
+            parsedUrl = new URL(soundPath);
+          } catch (err) {
+            throw new Error("Enter a valid sound URL");
+          }
+          if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+            throw new Error("Sound URL must use HTTP or HTTPS");
+          }
         }
 
         return {
@@ -419,7 +434,7 @@
           time_hour: timeHour,
           time_min: timeMin,
           snooze_min: snoozeMin,
-          sound_in_SD: soundInSd,
+          soundSource,
           soundPath,
           soundStartAt,
           soundVolume,
@@ -442,9 +457,15 @@
 
       function renderSoundFiles() {
         soundFilesEl.innerHTML = "";
-        soundDirEl.textContent = soundInSd ? "" : "Folder: " + currentDir;
+        const isUrl = soundSource === "URL";
+        soundFilesEl.hidden = isUrl;
+        soundUrlEl.hidden = !isUrl;
+        soundDirEl.hidden = isUrl;
+        soundSelectedEl.hidden = isUrl;
+        soundFileLabelEl.textContent = isUrl ? "Sound URL" : "Sound file";
+        soundDirEl.textContent = isUrl ? "" : "Folder: " + currentDir;
         soundSelectedEl.textContent = "Selected: " + (selectedSoundPath || "none");
-        if (soundInSd) return;
+        if (isUrl) return;
 
         if (currentDir && currentDir !== "/") {
           addOption(parentDir(currentDir), "..", "dir");
@@ -459,36 +480,42 @@
         soundFilesEl.value = inCurrentDir ? selectedSoundPath : "";
       }
 
-      async function loadDefaultDir(dir) {
+      async function loadSourceDir(source, dir) {
         const requestId = ++dirRequestId;
         try {
           const query = dir ? "?path=" + encodeURIComponent(dir) : "";
-          const response = await fetch("/api/sound/defaultAlarms" + query, { cache: "no-store" });
+          const endpoint = source === "SD" ? "/api/sdcard/listMusicFiles" : "/api/sound/defaultAlarms";
+          const response = await fetch(endpoint + query, { cache: "no-store" });
           const payload = await response.json();
-          if (!response.ok || !payload.ok) {
-            throw new Error(payload.error || "Default sounds unavailable");
+          if (!response.ok || (source === "Internal" && !payload.ok)) {
+            throw new Error(payload.error || source + " sounds unavailable");
           }
           if (requestId !== dirRequestId) return;
-          defaultRoot = payload.root || defaultRoot;
-          currentDir = payload.path || dir || defaultRoot;
+          if (source === "Internal") defaultRoot = payload.root || defaultRoot;
+          currentDir = payload.path || dir || (source === "Internal" ? defaultRoot : "/");
           defaultFolders = (Array.isArray(payload.folders) ? payload.folders : []).filter((f) => f.path);
           defaultFiles = (Array.isArray(payload.files) ? payload.files : []).filter((f) => f.path);
         } catch (err) {
           if (requestId !== dirRequestId) return;
           defaultFolders = [];
           defaultFiles = [];
-          setStatus("Could not load default sounds", "err");
+          setStatus("Could not load " + source + " sounds", "err");
         }
         renderSoundFiles();
       }
 
-      function setSoundSource(useSd, selectedPath) {
-        soundInSd = useSd;
+      function setSoundSource(source, selectedPath) {
+        soundSource = ["SD", "Internal", "URL"].includes(source) ? source : "Internal";
         selectedSoundPath = selectedPath;
-        sourceDefaultBtn.setAttribute("aria-pressed", String(!useSd));
-        sourceSdBtn.setAttribute("aria-pressed", String(useSd));
+        sourceInternalBtn.setAttribute("aria-pressed", String(soundSource === "Internal"));
+        sourceSdBtn.setAttribute("aria-pressed", String(soundSource === "SD"));
+        sourceUrlBtn.setAttribute("aria-pressed", String(soundSource === "URL"));
+        if (soundSource === "URL") soundUrlEl.value = selectedPath;
         renderSoundFiles();
-        if (!useSd) loadDefaultDir(selectedPath ? parentDir(selectedPath) : defaultRoot);
+        if (soundSource !== "URL") {
+          const root = soundSource === "Internal" ? defaultRoot : "/";
+          loadSourceDir(soundSource, selectedPath ? parentDir(selectedPath) : root);
+        }
       }
 
       async function loadAlarms() {
@@ -516,19 +543,23 @@
         const option = soundFilesEl.selectedOptions[0];
         if (!option) return;
         if (option.dataset.kind === "dir") {
-          loadDefaultDir(option.value);
+          loadSourceDir(soundSource, option.value);
         } else {
           selectedSoundPath = option.value;
           soundSelectedEl.textContent = "Selected: " + selectedSoundPath;
         }
       });
 
-      sourceDefaultBtn.addEventListener("click", () => {
-        if (soundInSd) setSoundSource(false, "");
+      sourceInternalBtn.addEventListener("click", () => {
+        if (soundSource !== "Internal") setSoundSource("Internal", "");
       });
 
       sourceSdBtn.addEventListener("click", () => {
-        if (!soundInSd) setSoundSource(true, "");
+        if (soundSource !== "SD") setSoundSource("SD", "");
+      });
+
+      sourceUrlBtn.addEventListener("click", () => {
+        if (soundSource !== "URL") setSoundSource("URL", "");
       });
 
       addAlarmBtn.addEventListener("click", () => {
@@ -601,6 +632,7 @@
         }
       });
 
+      loadSourceDir("Internal", "");
       loadAlarms();
     </script>
   </body>

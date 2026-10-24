@@ -133,8 +133,8 @@ bool AlarmController::compareAlarmSettings(const AlarmSettings* settings1, uint8
       Serial.println("alarm: different snooze minute (i=" + String(i) + ")");
       return false;
     }
-    if (settings1[i].sound_in_SD != settings2[i].sound_in_SD) {
-      Serial.println("alarm: different sound_in_SD (i=" + String(i) + ")");
+    if (settings1[i].soundSource != settings2[i].soundSource) {
+      Serial.println("alarm: different soundSource (i=" + String(i) + ")");
       return false;
     }
     if (settings1[i].soundPath != settings2[i].soundPath) {
@@ -434,7 +434,21 @@ bool AlarmController::parseJSON(JsonVariantConst alarmVariant, AlarmSettings& ou
   newAlarm.time_hour = alarmObj["time_hour"] | 0;
   newAlarm.time_min = alarmObj["time_min"] | 0;
   newAlarm.snooze_min = alarmObj["snooze_min"] | 0;
-  newAlarm.sound_in_SD = alarmObj["sound_in_SD"] | false;
+  const JsonVariantConst sourceValue = alarmObj["soundSource"];
+  if (sourceValue.is<const char*>()) {
+    const String source = sourceValue.as<String>();
+    if (source == "SD") {
+      newAlarm.soundSource = SoundSource::SD;
+    } else if (source == "URL") {
+      newAlarm.soundSource = SoundSource::URL;
+    } else if (source == "Internal") {
+      newAlarm.soundSource = SoundSource::Internal;
+    } else {
+      return false;
+    }
+  } else {
+    newAlarm.soundSource = (alarmObj["sound_in_SD"] | false) ? SoundSource::SD : SoundSource::Internal;
+  }
   newAlarm.soundPath = alarmObj["soundPath"] | "";
   newAlarm.soundStartAt = alarmObj["soundStartAt"] | 0;
   newAlarm.soundVolume = alarmObj["soundVolume"] | 5;
@@ -467,7 +481,18 @@ void AlarmController::appendToJSON(const AlarmSettings& settings, JsonArray& ala
   alarmObj["time_hour"] = settings.time_hour;
   alarmObj["time_min"] = settings.time_min;
   alarmObj["snooze_min"] = settings.snooze_min;
-  alarmObj["sound_in_SD"] = settings.sound_in_SD;
+  switch (settings.soundSource) {
+    case SoundSource::SD:
+      alarmObj["soundSource"] = "SD";
+      break;
+    case SoundSource::URL:
+      alarmObj["soundSource"] = "URL";
+      break;
+    case SoundSource::Internal:
+    default:
+      alarmObj["soundSource"] = "Internal";
+      break;
+  }
   alarmObj["soundPath"] = settings.soundPath;
   alarmObj["soundStartAt"] = settings.soundStartAt;
   alarmObj["soundVolume"] = settings.soundVolume;

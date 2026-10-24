@@ -10,6 +10,7 @@
 class AlarmController {
  public:
   enum class Message : uint8_t { Alarm, Sleep, Stop };
+  enum class SoundSource : uint8_t { SD, Internal, URL };
 
   explicit AlarmController(SdController* sdController);
 
@@ -33,7 +34,7 @@ class AlarmController {
     uint8_t time_hour;
     uint8_t time_min;
     uint8_t snooze_min;
-    bool sound_in_SD;
+    SoundSource soundSource;
     String soundPath;
     uint16_t soundStartAt;
     uint16_t soundVolume;
