@@ -7,6 +7,11 @@
 #define ALARM_MONITORTASK_STACKSIZE_BYTES   2 * 1024
 #define ALARM_MONITORTASK_PRIORITY          configMAX_PRIORITIES - 1
 
+// pdMS_TO_TICKS can overflow 32 bits for delays over ~71 min
+static TickType_t msToTicks(uint32_t ms) {
+  return static_cast<TickType_t>((static_cast<uint64_t>(ms) * configTICK_RATE_HZ) / 1000);
+}
+
 const char* AlarmController::ALARM_FILE = "/alarm_config.json";
 AlarmController* AlarmController::activeInstance_ = nullptr;
 
@@ -80,32 +85,44 @@ void AlarmController::monitorTask() {
         break;
       case Message::Sleep: {
         Serial.println("alarm: msg Sleep");
-        xTimerStop(nextAlarmTimer_, 0); // just in case
+        if (xTimerStop(nextAlarmTimer_, 0) != pdPASS) {  // just in case
+          Serial.println("alarm: failed to stop next alarm timer");
+        }
+        
         // set timer to sleep period
         uint32_t sleep_time_ms = currentAlarm_.snooze_min * 60 * 1000;
         Serial.println("alarm: scheduling sleep in " + String(sleep_time_ms / 1000) + " s");
-        xTimerChangePeriod(nextAlarmTimer_, pdMS_TO_TICKS(sleep_time_ms), 0);
-        xTimerStart(nextAlarmTimer_, 0);
+        if (xTimerChangePeriod(nextAlarmTimer_, msToTicks(sleep_time_ms), 0) != pdPASS) {
+          Serial.println("alarm: failed to change next alarm timer period");
+        }
+        if (xTimerStart(nextAlarmTimer_, 0) != pdPASS) {
+          Serial.println("alarm: failed to start next alarm timer");
+        }
         break;
       }
       case Message::Stop: {
         Serial.println("alarm: msg Stop");
-        xTimerStop(nextAlarmTimer_, 0); // just in case
+        if (xTimerStop(nextAlarmTimer_, 0) != pdPASS) {  // just in case
+          Serial.println("alarm: failed to stop next alarm timer");
+        }
         // load next alarm
         currentAlarm_ = getNextAlarm();
         if (currentAlarm_.enabled) {
           uint32_t timeUntilNextAlarm = timeUntilAlarm_ms(currentAlarm_);
           if (timeUntilNextAlarm != UINT32_MAX) {
             Serial.println("alarm: scheduling next alarm in " + String(timeUntilNextAlarm / 1000) + " s");
-            xTimerChangePeriod(nextAlarmTimer_, pdMS_TO_TICKS(timeUntilNextAlarm), 0);
-            xTimerStart(nextAlarmTimer_, 0);
+            if (xTimerChangePeriod(nextAlarmTimer_, msToTicks(timeUntilNextAlarm), 0) != pdPASS) {
+              Serial.println("alarm: failed to change next alarm timer period");
+            }
+            if (xTimerStart(nextAlarmTimer_, 0) != pdPASS) {
+              Serial.println("alarm: failed to start next alarm timer");
+            }
           }
         }
         break;
       }
     }
-
-  }
+  } // while(1)
 }
 
 void AlarmController::updateAlarmSettings(const AlarmSettings* settings, uint8_t count) {
