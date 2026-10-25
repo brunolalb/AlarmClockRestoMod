@@ -4,6 +4,9 @@
 #include <LittleFS.h>
 #include <time.h>
 
+#define ALARM_MONITORTASK_STACKSIZE_BYTES 2048
+#define ALARM_MONITORTASK_PRIORITY configMAX_PRIORITIES - 1
+
 const char* AlarmController::ALARM_FILE = "/alarm_config.json";
 AlarmController* AlarmController::activeInstance_ = nullptr;
 
@@ -18,13 +21,24 @@ bool AlarmController::initialize(Coordinator* coordinator) {
 
   // schedule the next alarm
   messageQueue_ = xQueueCreate(4, sizeof(Message));
+  if (!messageQueue_) {
+    Serial.println("alarm: failed to create message queue");
+    return false;
+  }
   nextAlarmTimer_ = xTimerCreate("NextAlarmTimer",
                                  pdMS_TO_TICKS(portMAX_DELAY), // will be set later based on the next alarm
                                  pdFALSE, // no auto reload
                                  nullptr,
                                  onNextAlarmTimer);
+  if (!nextAlarmTimer_) {
+    Serial.println("alarm: failed to create next alarm timer");
+    return false;
+  }
 
-  _monitorTask = std::thread(&AlarmController::monitorTask, this);
+  if (xTaskCreate(monitorTaskEntry, "AlarmMonitor", ALARM_MONITORTASK_STACKSIZE_BYTES, this, ALARM_MONITORTASK_PRIORITY, &_monitorTask) != pdPASS) {
+    Serial.println("alarm: failed to create task");
+    return false;
+  }
 
   // send the stop message to the timer task to initialize the next alarm
   sendMessage(Message::Stop);
@@ -32,10 +46,15 @@ bool AlarmController::initialize(Coordinator* coordinator) {
   return true; 
 }
 
-void AlarmController::sendMessage(Message message) {
+BaseType_t AlarmController::sendMessage(Message message) {
   if (messageQueue_) {
-    xQueueSend(messageQueue_, &message, 0);
+    return xQueueSend(messageQueue_, &message, 0);
   }
+  return pdFAIL;
+}
+
+void AlarmController::monitorTaskEntry(void *arg) {
+  static_cast<AlarmController *>(arg)->monitorTask();
 }
 
 void AlarmController::monitorTask() {
@@ -43,10 +62,11 @@ void AlarmController::monitorTask() {
   while(1) {
 
     // check for messages in the queue
+    msg = Message::None;
     xQueueReceive(messageQueue_, &msg, pdMS_TO_TICKS(portMAX_DELAY));
     switch (msg) {
       case Message::Alarm:
-      Serial.println("alarm: msg Alarm");
+        Serial.println("alarm: msg Alarm");
         // tell the coordinator
         if (coordinator_) {
           // todo: pass relevant alarm information
@@ -55,9 +75,10 @@ void AlarmController::monitorTask() {
         break;
       case Message::Sleep: {
         Serial.println("alarm: msg Sleep");
+        xTimerStop(nextAlarmTimer_, 0); // just in case
         // set timer to sleep period
         uint32_t sleep_time_ms = currentAlarm_.snooze_min * 60 * 1000;
-        Serial.println("alarm: scheduling next alarm in " + String(sleep_time_ms / 1000) + " s");
+        Serial.println("alarm: scheduling sleep in " + String(sleep_time_ms / 1000) + " s");
         xTimerChangePeriod(nextAlarmTimer_, pdMS_TO_TICKS(sleep_time_ms), 0);
         xTimerStart(nextAlarmTimer_, 0);
         break;

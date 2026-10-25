@@ -2,7 +2,10 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
-#include <thread>
+
+#include <FreeRTOS.h>
+#include <freertos/timers.h>
+#include <freertos/queue.h>
 
 #include <SdController.h>
 #include <SoundController.h>
@@ -10,7 +13,7 @@
 
 class AlarmController {
  public:
-  enum class Message : uint8_t { Alarm, Sleep, Stop };
+  enum class Message : uint8_t { None, Alarm, Sleep, Stop };
   struct AlarmSettings {
     bool enabled;
     bool enabled_days[7]; // 0=Monday
@@ -26,7 +29,7 @@ class AlarmController {
   explicit AlarmController(SdController* sdController);
 
   bool initialize(Coordinator* coordinator);
-  void sendMessage(Message message);
+  BaseType_t sendMessage(Message message);
 
   // Webserver related
   JsonDocument handleGetAlarmConfig();
@@ -43,6 +46,7 @@ class AlarmController {
   const String DEFAULT_ALARM_PATH = "/alarms/bemtevi.mp3";
   const SoundController::SoundSource DEFAULT_ALARM_SOURCE = SoundController::SoundSource::Internal;
 
+  static void monitorTaskEntry(void *arg);
   void monitorTask();
   void updateAlarmSettings(const AlarmSettings* settings, uint8_t count);
   bool isValidSettings(const AlarmSettings& settings) const;
@@ -80,7 +84,7 @@ class AlarmController {
   SdController* sdController_;
   Coordinator* coordinator_ = nullptr;
 
-  std::thread _monitorTask;
+  TaskHandle_t _monitorTask = nullptr;
 
   QueueHandle_t messageQueue_ = nullptr; // queue for messages
   static AlarmController* activeInstance_; // for the static callback functions to access the active instance
