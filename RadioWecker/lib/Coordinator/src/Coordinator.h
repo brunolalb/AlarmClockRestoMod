@@ -11,6 +11,7 @@ class GeneralConfigController;
 class WebServerController;
 class AlarmController;
 class ButtonReader;
+class SoundController;
 
 class Coordinator {
  public:
@@ -36,7 +37,8 @@ class Coordinator {
               GeneralConfigController *generalConfigController,
               WebServerController *webServerController,
               AlarmController *alarmController,
-              ButtonReader *buttonReader);
+              ButtonReader *buttonReader,
+              SoundController *soundController_);
 
   bool begin();
 
@@ -68,4 +70,5 @@ class Coordinator {
   WebServerController *webServerController_;
   AlarmController *alarmController_;
   ButtonReader *buttonReader_;
+  SoundController *soundController_;
 };

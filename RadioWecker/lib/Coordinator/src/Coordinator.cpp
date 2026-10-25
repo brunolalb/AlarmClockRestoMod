@@ -5,11 +5,11 @@
 #include <GeneralConfigController.h>
 #include <WebServerController.h>
 #include <ButtonReader.h>
-
+#include <SoundController.h>
 #include <SoftwareConfig.h>
 
 #define COORDINATOR_QUEUE_LENGTH 16
-#define COORDINATOR_STACK_BYTES 20 * 1024
+#define COORDINATOR_STACKSIZE_BYTES 30 * 1024
 #define COORDINATOR_PRIORITY 1
 
 Coordinator::Coordinator(DisplayManager *display,
@@ -17,7 +17,8 @@ Coordinator::Coordinator(DisplayManager *display,
                          GeneralConfigController *generalConfigController,
                          WebServerController *webServerController,
                          AlarmController *alarmController,
-                         ButtonReader *buttonReader) : 
+                         ButtonReader *buttonReader,
+                         SoundController *soundController) : 
     state_(State::Startup), 
     queue_(nullptr), 
     task_(nullptr),
@@ -26,7 +27,8 @@ Coordinator::Coordinator(DisplayManager *display,
     generalConfigController_(generalConfigController),
     webServerController_(webServerController),
     alarmController_(alarmController),
-    buttonReader_(buttonReader) {}
+    buttonReader_(buttonReader),
+    soundController_(soundController) {}
 
 
 bool Coordinator::begin() {
@@ -35,7 +37,7 @@ bool Coordinator::begin() {
     Serial.println("Coordinator: failed to create queue");
     return false;
   }
-  if (xTaskCreate(taskEntry, "Coordinator", COORDINATOR_STACK_BYTES, this, COORDINATOR_PRIORITY, &task_) != pdPASS) {
+  if (xTaskCreate(taskEntry, "Coordinator", COORDINATOR_STACKSIZE_BYTES, this, COORDINATOR_PRIORITY, &task_) != pdPASS) {
     Serial.println("Coordinator: failed to create task");
     return false;
   }
@@ -147,13 +149,40 @@ void Coordinator::state_alarm(const Event &event) {
   Serial.println("coordinator: state_alarm: " + String(static_cast<int>(event.type)));
   if (basic_event_handler(event)) return;
   switch (event.type) {
-    case EventType::_ENTER:
-      // Handle entering the Alarm state
-      // todo: get alarm file info and start the alarm
+    case EventType::AlarmTriggered:
+    case EventType::_ENTER: {
+      // get the alarm info
+      AlarmController::AlarmSettings alarm_settings;
+      alarmController_->getAlarmInfo(&alarm_settings);
+      // start the sound
+      String error;
+      bool ok;
+      ok = soundController_->startAudio(alarm_settings.soundSource, 
+                                        alarm_settings.soundPath, 
+                                        error,
+                                        alarm_settings.soundVolume, 
+                                        alarm_settings.soundStartAt);
+      if (!ok) {
+        Serial.println("coordinator: failed to start audio: " + error);
+        // use the default alarm
+        String defaultAlarmPath;
+        SoundController::SoundSource defaultSource;
+        alarmController_->getDefaultAlarm(&defaultAlarmPath, &defaultSource);
+        ok = soundController_->startAudio(defaultSource, 
+                                          defaultAlarmPath, 
+                                          error,
+                                          alarm_settings.soundVolume, 
+                                          alarm_settings.soundStartAt);
+        if (!ok) {
+          Serial.println("coordinator: failed to start default audio: " + error);
+        }
+      }
+
       buttonReader_->setupUpdateInterval(ButtonReader::UpdateInterval::FAST);
       break;
+    }
     case EventType::_EXIT:
-      // Handle exiting the Alarm state
+      soundController_->stopAudio();
       buttonReader_->setupUpdateInterval(ButtonReader::UpdateInterval::NORMAL);
       break;
     case EventType::ButtonStateChanged: {
@@ -170,6 +199,7 @@ void Coordinator::state_alarm(const Event &event) {
           transitionTo(State::Idle);
         } else {
           alarmController_->sendMessage(AlarmController::Message::Sleep);
+          soundController_->stopAudio();
         }
         lastButtonPressTime = currentTime;
       }

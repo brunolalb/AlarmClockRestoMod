@@ -152,7 +152,8 @@ void create_modules() {
                                         modules.config,
                                         modules.webserver,
                                         modules.alarm,
-                                        modules.buttons);
+                                        modules.buttons,
+                                        modules.sound);
 #endif
 }
 
