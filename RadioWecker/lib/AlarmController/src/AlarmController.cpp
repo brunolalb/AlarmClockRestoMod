@@ -438,16 +438,16 @@ bool AlarmController::parseJSON(JsonVariantConst alarmVariant, AlarmSettings& ou
   if (sourceValue.is<const char*>()) {
     const String source = sourceValue.as<String>();
     if (source == "SD") {
-      newAlarm.soundSource = SoundSource::SD;
+      newAlarm.soundSource = SoundController::SoundSource::SD;
     } else if (source == "URL") {
-      newAlarm.soundSource = SoundSource::URL;
+      newAlarm.soundSource = SoundController::SoundSource::URL;
     } else if (source == "Internal") {
-      newAlarm.soundSource = SoundSource::Internal;
+      newAlarm.soundSource = SoundController::SoundSource::Internal;
     } else {
       return false;
     }
   } else {
-    newAlarm.soundSource = (alarmObj["sound_in_SD"] | false) ? SoundSource::SD : SoundSource::Internal;
+    newAlarm.soundSource = (alarmObj["sound_in_SD"] | false) ? SoundController::SoundSource::SD : SoundController::SoundSource::Internal;
   }
   newAlarm.soundPath = alarmObj["soundPath"] | "";
   newAlarm.soundStartAt = alarmObj["soundStartAt"] | 0;
@@ -482,13 +482,13 @@ void AlarmController::appendToJSON(const AlarmSettings& settings, JsonArray& ala
   alarmObj["time_min"] = settings.time_min;
   alarmObj["snooze_min"] = settings.snooze_min;
   switch (settings.soundSource) {
-    case SoundSource::SD:
+    case SoundController::SoundSource::SD:
       alarmObj["soundSource"] = "SD";
       break;
-    case SoundSource::URL:
+    case SoundController::SoundSource::URL:
       alarmObj["soundSource"] = "URL";
       break;
-    case SoundSource::Internal:
+    case SoundController::SoundSource::Internal:
     default:
       alarmObj["soundSource"] = "Internal";
       break;
@@ -523,6 +523,21 @@ void AlarmController::onNextAlarmTimer(TimerHandle_t xTimer) {
 
 uint8_t AlarmController::alarmCount() const {
   return alarmCount_;
+}
+
+void AlarmController::getAlarmInfo(AlarmSettings* alarm_settings) const {
+  if (alarm_settings) {
+    *alarm_settings = currentAlarm_;
+  }
+}
+
+void AlarmController::getDefaultAlarm(String* defaultAlarmPath, SoundController::SoundSource* defaultSource) const {
+  if (defaultAlarmPath) {
+    *defaultAlarmPath = DEFAULT_ALARM_PATH;
+  }
+  if (defaultSource) {
+    *defaultSource = DEFAULT_ALARM_SOURCE;
+  }
 }
 
 /*********************************/

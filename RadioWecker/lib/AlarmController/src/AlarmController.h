@@ -5,12 +5,23 @@
 #include <thread>
 
 #include <SdController.h>
+#include <SoundController.h>
 #include <Coordinator.h>
 
 class AlarmController {
  public:
   enum class Message : uint8_t { Alarm, Sleep, Stop };
-  enum class SoundSource : uint8_t { SD, Internal, URL };
+  struct AlarmSettings {
+    bool enabled;
+    bool enabled_days[7]; // 0=Monday
+    uint8_t time_hour;
+    uint8_t time_min;
+    uint8_t snooze_min;
+    SoundController::SoundSource soundSource;
+    String soundPath;
+    uint32_t soundStartAt;
+    uint16_t soundVolume;
+  };
 
   explicit AlarmController(SdController* sdController);
 
@@ -23,22 +34,14 @@ class AlarmController {
 
   // general API
   uint8_t alarmCount() const;
+  void getAlarmInfo(AlarmSettings* alarm_settings) const;
+  void getDefaultAlarm(String* defaultAlarmPath, SoundController::SoundSource* defaultSource) const;
 
  private:
   static constexpr uint8_t MAX_ALARMS = 10;
   static const char* ALARM_FILE;
-  
-  struct AlarmSettings {
-    bool enabled;
-    bool enabled_days[7]; // 0=Monday
-    uint8_t time_hour;
-    uint8_t time_min;
-    uint8_t snooze_min;
-    SoundSource soundSource;
-    String soundPath;
-    uint16_t soundStartAt;
-    uint16_t soundVolume;
-  };
+  const String DEFAULT_ALARM_PATH = "/alarms/bemtevi.mp3";
+  const SoundController::SoundSource DEFAULT_ALARM_SOURCE = SoundController::SoundSource::Internal;
 
   void monitorTask();
   void updateAlarmSettings(const AlarmSettings* settings, uint8_t count);
