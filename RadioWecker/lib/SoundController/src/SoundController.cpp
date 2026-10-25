@@ -8,7 +8,13 @@
 #include <FsUtils.h>
 
 #include <LittleFS.h>
-#include <esp_pthread.h>
+
+#define SOUND_UPDATETASK_QUEUE_LENGTH 16
+#define SOUND_UPDATETASK_STACKSIZE_BYTES 30 * 1024
+#define SOUND_UPDATETASK_PRIORITY 1
+
+#define SOUND_VOLUMETASK_STACKSIZE_BYTES 5 * 1024
+#define SOUND_VOLUMETASK_PRIORITY 1
 
 // Out-of-line definition required for ODR-use before C++17
 constexpr const char* SoundController::kSupportedFileExtensions[];
@@ -102,8 +108,6 @@ SoundController::SoundController( SdController* sdController,
       hwConfig_(*hwConfig) {}
 
 bool SoundController::initialize() {
-  volume_ = 0;
-
   // start ShutDown pin
   //AUDIO_SHUTDOWN_MODE_OFF();
   AUDIO_SHUTDOWN_MODE_ON();
@@ -131,30 +135,39 @@ bool SoundController::initialize() {
   }
   audio_.setVolume(volume_);
 
-  esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
-  size_t stackSize_orig = cfg.stack_size;
-  int core_orig = cfg.pin_to_core;
-  cfg.stack_size = 64*1024;
-  //cfg.pin_to_core = 1;
-  esp_pthread_set_cfg(&cfg);
+  messageQueue_ = xQueueCreate(SOUND_UPDATETASK_QUEUE_LENGTH, sizeof(Message));
+  if (!messageQueue_) {
+    Serial.println("sound: failed to create message queue");
+    return false;
+  }
 
-  _updateTask = std::thread(&SoundController::updateTask, this);
+  if (xTaskCreate(updateTaskEntry, "SoundUpdate", SOUND_UPDATETASK_STACKSIZE_BYTES, this, SOUND_UPDATETASK_PRIORITY, &_updateTask) != pdPASS) {
+    Serial.println("Coordinator: failed to create task");
+    return false;
+  }
 
-  cfg.stack_size = stackSize_orig;
-  //cfg.pin_to_core = core_orig;
-  esp_pthread_set_cfg(&cfg);
+  if (xTaskCreate(volumeTaskEntry, "SoundVolume", SOUND_VOLUMETASK_STACKSIZE_BYTES, this, SOUND_VOLUMETASK_PRIORITY, &_volumeTask) != pdPASS) {
+    Serial.println("Coordinator: failed to create volume task");
+    return false;
+  }
 
-  _volumeTask = std::thread(&SoundController::volumeTask, this);
 
+  Serial.println("sound: initialized");
   ready_ = true;
 
   return max98357_ok;
 }
 
+void SoundController::volumeTaskEntry(void *arg) {
+  static_cast<SoundController *>(arg)->volumeTask();
+}
+
 void SoundController::volumeTask() {
   uint16_t volumeReading = 0;
-  uint16_t lastVolumeReading = 0;
-  std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+  uint8_t volume = 0;
+  uint8_t lastVolume = 0;
+  
+  vTaskDelay(pdMS_TO_TICKS(1000)); // initial delay for the volume task to stabilize
 
   // Vol - Pot
   //  0 - 0
@@ -171,55 +184,186 @@ void SoundController::volumeTask() {
 
   while (1) {
     volumeReading = analogRead(hwConfig_.volumePotentiometerPin);
-    volume_ = map(volumeReading, 0, 4095, 0, 21);
-    if (volume_ != lastVolumeReading) {
-      lastVolumeReading = volume_;
-      audio_.setVolume(volume_);
-      //Serial.println("sound: volume " + String(volume_));
+    volume = map(volumeReading, 0, 4095, 0, 100);
+
+    if (volume != lastVolume) {
+      lastVolume = volume;
+      //setVolume(volume);
+      //Serial.println("sound: volume " + String(volume));
     }
     //Serial.println("sound: volume pot " + String(volumeReading));
     if (playing_) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      vTaskDelay(pdMS_TO_TICKS(100));
     } else {
-      std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+      vTaskDelay(pdMS_TO_TICKS(1000));
     }
   }
+}
+
+void SoundController::updateTaskEntry(void *arg) {
+  static_cast<SoundController *>(arg)->updateTask();
 }
 
 void SoundController::updateTask() {
-  uint16_t volumeReading = 0;
-  uint16_t lastVolumeReading = 0;
-  std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+  Message msg;
+  BaseType_t result;
 
-  bool worked = false;
-  //worked = audio_.connecttoFS(LittleFS, "/bemtevi.mp3");
-  //worked = audio_.connecttohost("https://stm19.voxhd.com.br:12974/listen.pls?sid=1");
-  if (!worked) {
-    Serial.println("sound: failed to connect");
-  } else {
-    Serial.println("sound: connected");
-  }
-  playing_ = worked;
-
+  vTaskDelay(pdMS_TO_TICKS(1000));
 
   while (1) {
+    // check for messages in the queue
+    result = xQueueReceive(messageQueue_, &msg, 0);
+    if (result == pdTRUE) {
+      Serial.println("sound: task: received message: " + String(static_cast<uint8_t>(msg)));
+      switch (msg) {
+        case Message::Start: {
+          // handle start message
+          stopAudio();
+
+          if (currentAudio_.source != SoundSource::URL) {
+
+            if (!audio_.connecttoFS(*currentAudio_.fs, currentAudio_.path.c_str(), currentAudio_.offset)) {
+              Serial.println("sound: task: failed to start fs audio");
+              break;
+            } 
+          } else {
+            if (!audio_.connecttohost(currentAudio_.path.c_str())) {
+              Serial.println("sound: task: failed to start url");
+              break;
+            }
+          }
+
+          playing_ = true;
+          paused_ = false;
+          break;
+        }
+        case Message::Stop:
+          stopAudio();
+          break;
+        case Message::Pause:
+          paused_ = !paused_;
+          break;
+        case Message::Volume: {
+          bool ok = setVolume(currentAudio_.volume_percent, true);
+          if (!ok) {
+            Serial.println("sound: failed to set volume");
+          }
+          break;
+        }
+      }
+    }
+
     audio_.loop();
     playing_ = audio_.isRunning();
-
-    if (playing_) {
+    if (!playing_) {
       paused_ = false;
-    } else {
-      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      updateIntervalMs_ = 100;
     }
+
+    vTaskDelay(pdMS_TO_TICKS(updateIntervalMs_));
   }
 }
+
+/// API
+
+bool SoundController::startAudio(const SoundSource source, const String path, String error, int8_t volume, const uint32_t offset) {
+  Serial.println("sound: startAudio: " + path + "(" + String(static_cast<uint8_t>(source)) + ")" + " volume: " + String(volume) + " offset: " + String(offset));
+  
+  bool ok = startTrack(source, path, offset, error);
+  if (!ok) {
+    Serial.println("sound: failed to start track: " + error);
+    return false;
+  }
+
+  if (volume >= 0) {
+    if (volume > 100) volume = 100;
+    currentAudio_.volume_percent = volume;
+    Message msg = Message::Volume;
+    BaseType_t error = xQueueSend(messageQueue_, &msg, 0);
+    if (error != pdTRUE) {
+      Serial.println("sound: failed to send volume message");
+      return false;
+    }
+  }
+
+  return true;
+}
+
+bool SoundController::stopAudio() {
+  if (!playing_) {
+    return false;
+  }
+  Serial.println("sound: stopAudio");
+  audio_.stopSong();
+  playing_ = false;
+  paused_ = false;
+
+  volumeLocked_ = false; // Unlock volume when stopping audio
+
+  return true;
+}
+
+/// Internal API
+
+bool SoundController::setVolume(const uint8_t volume, const bool lock) {
+  uint8_t volume_translated = (uint8_t)map(volume, 0, 100, 0, 21);
+  if (volumeLocked_) {
+    return false;
+  }
+  volume_ = volume;
+  // todo: use gains
+  Serial.println("sound: setVolume: " + String(volume_translated) + "/21");
+  audio_.setVolume(volume_translated);
+  volumeLocked_ = lock;
+  return true;
+}
+
+bool SoundController::startTrack(const SoundSource source, const String path, const uint32_t offset, String error) {
+  if (!ready_) {
+    Serial.println("sound: startTrack: not ready");
+    error = "sound not started";
+    return false;
+  }
+  Serial.println("sound: startTrack: " + path + " (" + String(static_cast<uint8_t>(source)) + ")" + " offset: " + String(offset));
+
+  if (source == SoundSource::SD) {
+    if (!sdController_ || !sdController_->isReady()) {
+      error = "SD controller not ready";
+      return false;
+    }
+    currentAudio_.path = path;
+    currentAudio_.source = source;
+    currentAudio_.fs = &sdController_->fs();
+    currentAudio_.offset = offset;
+  } else if (source == SoundSource::Internal) {
+    LittleFS.begin();
+    currentAudio_.path = path;
+    currentAudio_.source = source;
+    currentAudio_.fs = &LittleFS;
+    currentAudio_.offset = offset;
+  } else if (source == SoundSource::URL) {
+    currentAudio_.path = path;
+    currentAudio_.source = source;
+    currentAudio_.fs = nullptr; //doesnt matter
+    currentAudio_.offset = 0; // doesn't matter
+  }
+  
+  Message msg = Message::Start;
+  xQueueSend(messageQueue_, &msg, 0);
+
+  updateIntervalMs_ = 1;
+
+  return true;
+}
+
+/// old
 
 bool SoundController::isPlaying() const {
   return playing_;
 }
 
 const String& SoundController::currentTrack() const {
-  return currentTrack_;
+  return currentAudio_.path;
 }
 
 uint8_t SoundController::volume() const {
@@ -293,7 +437,7 @@ bool SoundController::startLocalTrack(const String& playbackPath, String& error)
 
   warmUpAudioDecoder(audio_);
 
-  currentTrack_ = playbackPath;
+  currentAudio_.path = playbackPath;
   populateTrackMetadataFromFile(playbackPath);
   playing_ = true;
   paused_ = false;
@@ -360,8 +504,8 @@ bool SoundController::findNextMusicFile(String& nextTrack) const {
     return false;
   }
 
-  const String currentNoSlash = currentTrack_.startsWith("/") ? currentTrack_.substring(1) : currentTrack_;
-  const String currentWithSlash = currentTrack_.startsWith("/") ? currentTrack_ : ("/" + currentTrack_);
+  const String currentNoSlash = currentAudio_.path.startsWith("/") ? currentAudio_.path.substring(1) : currentAudio_.path;
+  const String currentWithSlash = currentAudio_.path.startsWith("/") ? currentAudio_.path : ("/" + currentAudio_.path);
 
   File root = sdController_->open("/", FILE_READ);
   if (!root || !root.isDirectory()) {
@@ -387,7 +531,7 @@ bool SoundController::findNextMusicFile(String& nextTrack) const {
           return true;
         }
 
-        if (name == currentTrack_ || name == currentNoSlash || name == currentWithSlash) {
+        if (name == currentAudio_.path || name == currentNoSlash || name == currentWithSlash) {
           foundCurrent = true;
         }
       }
@@ -412,8 +556,8 @@ bool SoundController::findPreviousMusicFile(String& prevTrack) const {
     return false;
   }
 
-  const String currentNoSlash = currentTrack_.startsWith("/") ? currentTrack_.substring(1) : currentTrack_;
-  const String currentWithSlash = currentTrack_.startsWith("/") ? currentTrack_ : ("/" + currentTrack_);
+  const String currentNoSlash = currentAudio_.path.startsWith("/") ? currentAudio_.path.substring(1) : currentAudio_.path;
+  const String currentWithSlash = currentAudio_.path.startsWith("/") ? currentAudio_.path : ("/" + currentAudio_.path);
 
   File root = sdController_->open("/", FILE_READ);
   if (!root || !root.isDirectory()) {
@@ -428,7 +572,7 @@ bool SoundController::findPreviousMusicFile(String& prevTrack) const {
     if (!file.isDirectory()) {
       const String name = String(file.name());
       if (FsUtils::filterFilename(name, kSupportedFileExtensions, kSupportedFileExtensionCount)) {
-        if (name == currentTrack_ || name == currentNoSlash || name == currentWithSlash) {
+        if (name == currentAudio_.path || name == currentNoSlash || name == currentWithSlash) {
           foundCurrent = true;
           if (lastTrack.length() > 0) {
             prevTrack = lastTrack;
@@ -472,7 +616,7 @@ void SoundController::handleWebServerCommand(WebServer& webServer, WebServerComm
       doc["ready"] = isReady();
       doc["playing"] = isPlaying();
       doc["paused"] = paused_;
-      doc["track"] = currentTrack_;
+      doc["track"] = currentAudio_.path;
       doc["trackTitle"] = trackTitle_;
       doc["trackArtist"] = trackArtist_;
       doc["trackAlbum"] = trackAlbum_;
@@ -540,7 +684,7 @@ void SoundController::handleWebServerCommand(WebServer& webServer, WebServerComm
 
       StaticJsonDocument<192> response;
       response["ok"] = true;
-      response["track"] = currentTrack_;
+      response["track"] = currentAudio_.path;
       String payload;
       serializeJson(response, payload);
       webServer.send(200, "application/json", payload);
@@ -585,14 +729,14 @@ void SoundController::handleWebServerCommand(WebServer& webServer, WebServerComm
 
       warmUpAudioDecoder(audio_);
 
-      currentTrack_ = url;
+      currentAudio_.path = url;
       clearTrackMetadata();
       playing_ = true;
       paused_ = false;
 
       StaticJsonDocument<192> response;
       response["ok"] = true;
-      response["track"] = currentTrack_;
+      response["track"] = currentAudio_.path;
       String payload;
       serializeJson(response, payload);
       webServer.send(200, "application/json", payload);
@@ -605,7 +749,7 @@ void SoundController::handleWebServerCommand(WebServer& webServer, WebServerComm
         return;
       }
 
-      if (currentTrack_.length() == 0 || (!playing_ && !paused_)) {
+      if (currentAudio_.path.length() == 0 || (!playing_ && !paused_)) {
         webServer.send(409, "application/json", "{\"ok\":false,\"error\":\"Nothing to pause or resume\"}");
         return;
       }
@@ -634,7 +778,7 @@ void SoundController::handleWebServerCommand(WebServer& webServer, WebServerComm
       }
       playing_ = false;
       paused_ = false;
-      currentTrack_ = "";
+      currentAudio_.path = "";
       clearTrackMetadata();
 
       StaticJsonDocument<128> response;
@@ -666,7 +810,7 @@ void SoundController::handleWebServerCommand(WebServer& webServer, WebServerComm
 
       StaticJsonDocument<192> response;
       response["ok"] = true;
-      response["track"] = currentTrack_;
+      response["track"] = currentAudio_.path;
       String payload;
       serializeJson(response, payload);
       webServer.send(200, "application/json", payload);
@@ -694,7 +838,7 @@ void SoundController::handleWebServerCommand(WebServer& webServer, WebServerComm
 
       StaticJsonDocument<192> response;
       response["ok"] = true;
-      response["track"] = currentTrack_;
+      response["track"] = currentAudio_.path;
       String payload;
       serializeJson(response, payload);
       webServer.send(200, "application/json", payload);
