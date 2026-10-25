@@ -9,12 +9,13 @@
 
 #include <LittleFS.h>
 
-#define SOUND_UPDATETASK_QUEUE_LENGTH 16
-#define SOUND_UPDATETASK_STACKSIZE_BYTES 30 * 1024
-#define SOUND_UPDATETASK_PRIORITY 1
+#define SOUND_UPDATETASK_QUEUE_LENGTH     16
 
-#define SOUND_VOLUMETASK_STACKSIZE_BYTES 5 * 1024
-#define SOUND_VOLUMETASK_PRIORITY 1
+#define SOUND_UPDATETASK_STACKSIZE_BYTES  30 * 1024
+#define SOUND_UPDATETASK_PRIORITY         configMAX_PRIORITIES - 1
+
+#define SOUND_VOLUMETASK_STACKSIZE_BYTES  5 * 1024
+#define SOUND_VOLUMETASK_PRIORITY         configMAX_PRIORITIES - 1
 
 // Out-of-line definition required for ODR-use before C++17
 constexpr const char* SoundController::kSupportedFileExtensions[];
@@ -141,13 +142,23 @@ bool SoundController::initialize() {
     return false;
   }
 
-  if (xTaskCreate(updateTaskEntry, "SoundUpdate", SOUND_UPDATETASK_STACKSIZE_BYTES, this, SOUND_UPDATETASK_PRIORITY, &_updateTask) != pdPASS) {
-    Serial.println("Coordinator: failed to create task");
+  if (xTaskCreate(updateTaskEntry, 
+                  "SoundUpdate", 
+                  SOUND_UPDATETASK_STACKSIZE_BYTES, 
+                  this, 
+                  SOUND_UPDATETASK_PRIORITY, 
+                  &_updateTask) != pdPASS) {
+    Serial.println("sound: failed to create update task");
     return false;
   }
 
-  if (xTaskCreate(volumeTaskEntry, "SoundVolume", SOUND_VOLUMETASK_STACKSIZE_BYTES, this, SOUND_VOLUMETASK_PRIORITY, &_volumeTask) != pdPASS) {
-    Serial.println("Coordinator: failed to create volume task");
+  if (xTaskCreate(volumeTaskEntry, 
+                  "SoundVolume", 
+                  SOUND_VOLUMETASK_STACKSIZE_BYTES, 
+                  this, 
+                  SOUND_VOLUMETASK_PRIORITY, 
+                  &_volumeTask) != pdPASS) {
+    Serial.println("sound: failed to create volume task");
     return false;
   }
 

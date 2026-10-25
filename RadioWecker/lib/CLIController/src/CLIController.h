@@ -1,7 +1,9 @@
 #pragma once
 
 #include <Arduino.h>
-#include <thread>
+
+#include <FreeRTOS.h>
+#include <freertos/task.h>
 
 #include <AlarmController.h>
 #include <ButtonReader.h>
@@ -19,9 +21,11 @@ class CLIController {
                 ButtonReader* buttonReader);
 
   bool initialize();
-  void updateTask();
 
  private:
+  static void updateTaskEntry(void *arg);
+  void updateTask();
+
   void handleCommand(const String& rawCommand);
   void printHelp() const;
   void printWifi() const;
@@ -34,5 +38,5 @@ class CLIController {
   WebServerController* webServerController_;
   ButtonReader* buttonReader_;
 
-  std::thread _updateTask;
+  TaskHandle_t _updateTask;
 };

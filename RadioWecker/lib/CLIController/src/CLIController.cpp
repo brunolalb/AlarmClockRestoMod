@@ -1,10 +1,11 @@
 #include "CLIController.h"
 
-#include <task.h>
-
 #include <WiFi.h>
 
 #include <WebServerController.h>
+
+#define CLI_UPDATETASK_STACK_SIZE   4 * 1024
+#define CLI_UPDATETASK_PRIORITY     configMAX_PRIORITIES - 1
 
 namespace {
 String toCommandKey(const String& source) {
@@ -47,15 +48,22 @@ CLIController::CLIController( ClockController* clockController,
       buttonReader_(buttonReader) {}
 
 bool CLIController::initialize() {
-  _updateTask = std::thread(&CLIController::updateTask, this);
-
-  if (!_updateTask.joinable()) {
-    Serial.println("CLI failed to create thread");
+  if (xTaskCreate(updateTaskEntry,
+                  "CLIUpdate",
+                  CLI_UPDATETASK_STACK_SIZE,
+                  this,
+                  CLI_UPDATETASK_PRIORITY,
+                  &_updateTask) != pdPASS) {
+    Serial.println("CLI failed to create update task");
     return false;
   }
 
   Serial.println("\n\nCommand Line Interface ready. Type 'help' for commands.\n");
   return true;
+}
+
+void CLIController::updateTaskEntry(void *arg) {
+  static_cast<CLIController *>(arg)->updateTask();
 }
 
 void CLIController::updateTask() {
@@ -78,7 +86,7 @@ void CLIController::updateTask() {
         inputBuffer_ += c;
       }
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
 

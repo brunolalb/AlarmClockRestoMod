@@ -4,8 +4,10 @@
 #include <Adafruit_MCP23X17.h>
 #include <TM1637.h>
 
+#include <FreeRTOS.h>
+#include <task.h>
+
 #include <Coordinator.h>
-#include <thread>
 
 class ButtonReader {
  public:
@@ -82,6 +84,7 @@ class ButtonReader {
   const ButtonsStates& states() const;
 
  private:
+    static void updateTaskEntry(void *arg);
     void updateTask();
     void read_buttons();
 
@@ -92,7 +95,7 @@ class ButtonReader {
     Coordinator* coordinator_;
     ButtonsStates buttonsStates_{};
 
-    std::thread _updateTask;
+    TaskHandle_t _updateTask;
     uint32_t updateIntervalMs_;
 
 };

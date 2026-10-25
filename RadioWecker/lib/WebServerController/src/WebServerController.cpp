@@ -5,7 +5,8 @@
 #include <LittleFS.h>
 #include <WiFi.h>
 
-#include <esp_pthread.h>
+#define WEB_UPDATETASK_STACK_SIZE   30 * 1024
+#define WEB_UPDATETASK_PRIORITY     configMAX_PRIORITIES - 1
 
 namespace {
 String formatBytes(uint64_t bytes) {
@@ -73,26 +74,31 @@ bool WebServerController::initialize(const WebserverConfig* default_config) {
   // initialize the FTP server
   beginFtpServer();
 
-  esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
-  size_t stackSize_orig = cfg.stack_size;
-  cfg.stack_size = 30*1024;
-  esp_pthread_set_cfg(&cfg);
-
-  _updateTask = std::thread(&WebServerController::updateTask, this);
-
-  cfg.stack_size = stackSize_orig;
-  esp_pthread_set_cfg(&cfg);
+  if (xTaskCreate(updateTaskEntry,
+                  "WebUpdate",
+                  WEB_UPDATETASK_STACK_SIZE,
+                  this,
+                  WEB_UPDATETASK_PRIORITY,
+                  &_updateTask) != pdPASS) {
+    Serial.println("WebServer: failed to create update task");
+    return false;
+  }
 
   Serial.print("web server: initialized");
   return true;
 }
 
+void WebServerController::updateTaskEntry(void *arg) {
+  static_cast<WebServerController*>(arg)->updateTask();
+}
+
 void WebServerController::updateTask() {
   bool wifi_connected = false;
-  auto now = std::chrono::steady_clock::now();
+  TickType_t lastWakeTime;
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-  now = std::chrono::steady_clock::now();
+
+  vTaskDelay(pdMS_TO_TICKS(1000));
+  lastWakeTime = xTaskGetTickCount();
 
   // wait until wifi is connected to start the webserver
   while (!wifi_connected) {
@@ -101,8 +107,7 @@ void WebServerController::updateTask() {
       webServer_.begin(config_.port);
       break;
     }
-    std::this_thread::sleep_until(now + std::chrono::milliseconds(500));
-    now = std::chrono::steady_clock::now();
+    vTaskDelayUntil(&lastWakeTime, pdMS_TO_TICKS(500));
   }
   ready_ = true;
   Serial.println("web server: started on port " + String(config_.port));
@@ -112,8 +117,8 @@ void WebServerController::updateTask() {
     if (ftpStarted_) {
       ftpServer_.handleFTP();
     }
-    // yield to other threads
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    // yield to other tasks
+    vTaskDelay(pdMS_TO_TICKS(1));
   }
 }
 

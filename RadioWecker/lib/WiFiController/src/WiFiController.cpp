@@ -1,8 +1,9 @@
 #include "WiFiController.h"
 
 #include <WiFi.h>
-#include <esp_pthread.h>
 
+#define WIFI_UPDATETASK_STACK_SIZE  10 * 1024
+#define WIFI_UPDATETASK_PRIORITY    configMAX_PRIORITIES - 1
 
 WiFiController::WiFiController()
   {}
@@ -26,25 +27,26 @@ bool WiFiController::initialize(const WifiConfig *default_config) {
   }
   wasConnected_ = connected_;
 
-  esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
-  size_t stackSize_orig = cfg.stack_size;
-  int core_orig = cfg.pin_to_core;
-  cfg.stack_size = 10*1024;
-  //cfg.pin_to_core = 1;
-  esp_pthread_set_cfg(&cfg);
-
-  _updateTask = std::thread(&WiFiController::updateTask, this);
-
-  cfg.stack_size = stackSize_orig;
-  //cfg.pin_to_core = core_orig;
-  esp_pthread_set_cfg(&cfg);
+  if (xTaskCreate(updateTaskEntry,
+                  "WiFiUpdate",
+                  WIFI_UPDATETASK_STACK_SIZE,
+                  this,
+                  WIFI_UPDATETASK_PRIORITY,
+                  &_updateTask) != pdPASS) {
+    Serial.println("WiFi failed to create update task");
+    return false;
+  }
 
   return true;
 }
 
+void WiFiController::updateTaskEntry(void *arg) {
+  static_cast<WiFiController*>(arg)->updateTask();
+}
+
 void WiFiController::updateTask() {
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  vTaskDelay(pdMS_TO_TICKS(100));
 
   while (1) {
     wifiManager_.process();
@@ -67,7 +69,7 @@ void WiFiController::updateTask() {
 
     wasConnected_ = connected_;
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    vTaskDelay(pdMS_TO_TICKS(5));
   }
 }
 

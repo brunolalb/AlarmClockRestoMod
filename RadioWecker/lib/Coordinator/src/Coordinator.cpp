@@ -8,9 +8,10 @@
 #include <SoundController.h>
 #include <SoftwareConfig.h>
 
-#define COORDINATOR_QUEUE_LENGTH 16
-#define COORDINATOR_STACKSIZE_BYTES 30 * 1024
-#define COORDINATOR_PRIORITY 1
+#define COORDINATOR_QUEUE_LENGTH      16
+
+#define COORDINATOR_STACKSIZE_BYTES   30 * 1024
+#define COORDINATOR_PRIORITY          configMAX_PRIORITIES - 1
 
 Coordinator::Coordinator(DisplayManager *display,
                          ClockController *clockController,
@@ -37,7 +38,12 @@ bool Coordinator::begin() {
     Serial.println("Coordinator: failed to create queue");
     return false;
   }
-  if (xTaskCreate(taskEntry, "Coordinator", COORDINATOR_STACKSIZE_BYTES, this, COORDINATOR_PRIORITY, &task_) != pdPASS) {
+  if (xTaskCreate(taskEntry, 
+                  "Coordinator", 
+                  COORDINATOR_STACKSIZE_BYTES, 
+                  this, 
+                  COORDINATOR_PRIORITY, 
+                  &task_) != pdPASS) {
     Serial.println("Coordinator: failed to create task");
     return false;
   }

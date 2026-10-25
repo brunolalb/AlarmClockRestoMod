@@ -3,7 +3,9 @@
 #include <Arduino.h>
 #include <ESP32FtpServer.h>
 #include <WebServer.h>
-#include <thread>
+
+#include <FreeRTOS.h>
+#include <freertos/task.h>
 
 #include <DisplayManager.h>
 #include <AlarmController.h>
@@ -33,6 +35,7 @@ class WebServerController {
   bool reconfigure(const WebserverConfig* new_config);
 
  private:
+  static void updateTaskEntry(void *arg);
   void updateTask();
   bool ensureInternalFsMounted();
   void serveFile(const char* path, const char* notFoundMessage, const char* contentType = "text/html");
@@ -63,5 +66,5 @@ class WebServerController {
   bool ready_ = false;
   bool internalFsMounted_ = false;
   bool ftpStarted_ = false;
-  std::thread _updateTask;
+  TaskHandle_t _updateTask;
 };

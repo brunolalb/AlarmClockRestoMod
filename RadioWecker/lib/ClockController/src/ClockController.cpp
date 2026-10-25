@@ -7,6 +7,9 @@
 #include <time.h>
 #include <esp_sntp.h>
 
+#define CLOCK_UPDATETASK_STACK_SIZE   4 * 1024
+#define CLOCK_UPDATETASK_PRIORITY     configMAX_PRIORITIES - 1
+
 ClockController* ClockController::activeInstance_ = nullptr;
 
 namespace {
@@ -78,12 +81,24 @@ bool ClockController::initialize(const TimeConfig* default_config,
                                   nullptr,
                                   onNextMinuteTimer);
 
-  _updateTask = std::thread(&ClockController::updateTask, this);
+  if (xTaskCreate(updateTaskEntry,
+                  "ClockUpdate",
+                  CLOCK_UPDATETASK_STACK_SIZE,
+                  this,
+                  CLOCK_UPDATETASK_PRIORITY,
+                  &_updateTask) != pdPASS) {
+    Serial.println("Clock failed to create update task");
+    return false;
+  }
 
   // start the timer for the first time
   xTimerStart(nextMinuteTimer_, 0);
 
   return true;
+}
+
+void ClockController::updateTaskEntry(void *arg) {
+  static_cast<ClockController*>(arg)->updateTask();
 }
 
 void ClockController::updateTask() {

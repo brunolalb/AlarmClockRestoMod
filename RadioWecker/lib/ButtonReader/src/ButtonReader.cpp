@@ -2,6 +2,9 @@
 
 //#define BUTTONREADER_DEBUG
 
+#define BUTTONS_UPDATETASK_STACK_SIZE   2 * 1024
+#define BUTTONS_UPDATETASK_PRIORITY     configMAX_PRIORITIES - 1
+
 ButtonReader::ButtonReader(const HardwareConfig* hwConfig,
                            const ButtonsChannels* buttonsChannels)
     : hwConfig_(*hwConfig),
@@ -30,18 +33,30 @@ bool ButtonReader::initialize(TM1637* display,
   mcp_.pinMode(buttonsChannels_.RADIO_AFC, INPUT);
 
   updateIntervalMs_ = 500; // set the update interval for the button reading task
-  _updateTask = std::thread(&ButtonReader::updateTask, this);
+
+  if (xTaskCreate(updateTaskEntry,
+                  "ButtonsUpdate",
+                  BUTTONS_UPDATETASK_STACK_SIZE,
+                  this,
+                  BUTTONS_UPDATETASK_PRIORITY,
+                  &_updateTask) != pdPASS) {
+    Serial.println("buttons: failed to create update task");
+    return false;
+  }
 
   return true;
 }
 
+void ButtonReader::updateTaskEntry(void *arg) {
+  static_cast<ButtonReader *>(arg)->updateTask();
+}
+
 void ButtonReader::updateTask() {
-  auto now = std::chrono::steady_clock::now();
+  TickType_t lastWakeTime = xTaskGetTickCount();
   while (1) {
     read_buttons();
 
-    std::this_thread::sleep_until(now + std::chrono::milliseconds(updateIntervalMs_));
-    now = std::chrono::steady_clock::now();
+    vTaskDelayUntil(&lastWakeTime, pdMS_TO_TICKS(updateIntervalMs_));
   }
 }
 

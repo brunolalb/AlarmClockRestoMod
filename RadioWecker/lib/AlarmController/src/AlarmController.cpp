@@ -4,8 +4,8 @@
 #include <LittleFS.h>
 #include <time.h>
 
-#define ALARM_MONITORTASK_STACKSIZE_BYTES 2048
-#define ALARM_MONITORTASK_PRIORITY configMAX_PRIORITIES - 1
+#define ALARM_MONITORTASK_STACKSIZE_BYTES   2 * 1024
+#define ALARM_MONITORTASK_PRIORITY          configMAX_PRIORITIES - 1
 
 const char* AlarmController::ALARM_FILE = "/alarm_config.json";
 AlarmController* AlarmController::activeInstance_ = nullptr;
@@ -35,7 +35,12 @@ bool AlarmController::initialize(Coordinator* coordinator) {
     return false;
   }
 
-  if (xTaskCreate(monitorTaskEntry, "AlarmMonitor", ALARM_MONITORTASK_STACKSIZE_BYTES, this, ALARM_MONITORTASK_PRIORITY, &_monitorTask) != pdPASS) {
+  if (xTaskCreate(monitorTaskEntry, 
+                  "AlarmMonitor", 
+                  ALARM_MONITORTASK_STACKSIZE_BYTES, 
+                  this, 
+                  ALARM_MONITORTASK_PRIORITY, 
+                  &_monitorTask) != pdPASS) {
     Serial.println("alarm: failed to create task");
     return false;
   }

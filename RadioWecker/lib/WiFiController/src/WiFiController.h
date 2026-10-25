@@ -1,7 +1,10 @@
 #pragma once
 
 #include <Arduino.h>
-#include <thread>
+
+#include <FreeRTOS.h>
+#include <freertos/task.h>
+
 #include <WiFiManager.h>
 
 
@@ -17,12 +20,13 @@ class WiFiController {
   bool connected() const;
 
  private:
+  static void updateTaskEntry(void *arg);
   void updateTask();
 
   WiFiManager wifiManager_;
 
   WifiConfig config_;
-  std::thread _updateTask;
+  TaskHandle_t _updateTask;
 
   bool connected_ = false;
   bool wasConnected_ = false;
