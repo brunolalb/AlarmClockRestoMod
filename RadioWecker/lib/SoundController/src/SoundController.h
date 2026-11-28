@@ -53,6 +53,10 @@ class SoundController {
   static constexpr size_t kMaxListedFiles = 300;
   static constexpr uint8_t kMaxListDepth = 6;
 
+  static constexpr const char* DEFAULT_EFFECTS_SUCCESS = "/effects/success.wav";
+  static constexpr SoundSource DEFAULT_EFFECTS_SOURCE = SoundSource::Internal;
+  static constexpr const int8_t DEFAULT_EFFECTS_VOLUME = 80;
+
   bool initialize();
   bool startAudio(const SoundSource source, const String path, String error, int8_t volume = -1, const uint32_t offset = 0);
   bool stopAudio();

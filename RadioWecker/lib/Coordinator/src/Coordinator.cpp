@@ -187,10 +187,21 @@ void Coordinator::state_alarm(const Event &event) {
       buttonReader_->setupUpdateInterval(ButtonReader::UpdateInterval::FAST);
       break;
     }
-    case EventType::_EXIT:
+    case EventType::_EXIT: {
+      String error;
+      bool ok;
       soundController_->stopAudio();
+      ok = soundController_->startAudio(SoundController::DEFAULT_EFFECTS_SOURCE, 
+                                        SoundController::DEFAULT_EFFECTS_SUCCESS, 
+                                        error, 
+                                        SoundController::DEFAULT_EFFECTS_VOLUME, 
+                                        0);
+      if (!ok) {
+        Serial.println("coordinator: failed to start success audio: " + error);
+      }
       buttonReader_->setupUpdateInterval(ButtonReader::UpdateInterval::NORMAL);
       break;
+    }
     case EventType::ButtonStateChanged: {
       // Handle button state changed event
       ButtonReader::ButtonsStates buttonState;
@@ -199,8 +210,9 @@ void Coordinator::state_alarm(const Event &event) {
       if (buttonState.states.DISPLAY_SLEEP_TOP) {
         // Handle DISPLAY_SLEEP_TOP button press
         unsigned long currentTime = millis();
+        unsigned long period = currentTime - lastButtonPressTime;
         // if the sleep button is pressed twice within 1 second, stop the alarm
-        if (currentTime - lastButtonPressTime < 1000) { // debounce for 1 second
+        if ((period < 1000) && (period > 200)) { // debounce for 1 second
           alarmController_->sendMessage(AlarmController::Message::Stop);
           transitionTo(State::Idle);
         } else {
