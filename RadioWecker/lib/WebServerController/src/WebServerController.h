@@ -1,8 +1,10 @@
 #pragma once
 
 #include <Arduino.h>
-#include <ESP32FtpServer.h>
+#include <SimpleFTPServer.h>
+//#include <ESP32FtpServer.h>
 #include <WebServer.h>
+#include <ElegantOTA.h>
 
 #include <FreeRTOS.h>
 #include <freertos/task.h>

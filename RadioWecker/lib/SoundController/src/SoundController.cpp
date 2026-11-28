@@ -113,8 +113,7 @@ bool SoundController::initialize() {
   //AUDIO_SHUTDOWN_MODE_OFF();
   AUDIO_SHUTDOWN_MODE_ON();
 
-  // start ADC for potentiometer
-  adcAttachPin(hwConfig_.volumePotentiometerPin);
+  // no need to start ADC for potentiometer anymore
 
   // start MUX at lowest gain
   pinMode(hwConfig_.GAINMuxS1Pin, OUTPUT);
