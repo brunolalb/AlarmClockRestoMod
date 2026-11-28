@@ -104,6 +104,8 @@ void WebServerController::updateTask() {
   while (!wifi_connected) {
     wifi_connected = WiFi.status() == WL_CONNECTED;
     if (wifi_connected) {
+      ElegantOTA.begin(&webServer_);
+      Serial.println("web server: ElegantOTA started");
       webServer_.begin(config_.port);
       break;
     }
@@ -114,6 +116,7 @@ void WebServerController::updateTask() {
     
   while (1) {
     webServer_.handleClient();
+    ElegantOTA.loop();
     if (ftpStarted_) {
       ftpServer_.handleFTP();
     }
