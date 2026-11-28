@@ -57,6 +57,25 @@
         min-height: 42px;
       }
 
+      .volume-control {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .volume-control input[type="range"] {
+        flex: 1;
+        min-width: 0;
+        accent-color: var(--accent);
+      }
+
+      .volume-value {
+        min-width: 4ch;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+      }
+
       .hidden {
         display: none;
       }
@@ -246,7 +265,10 @@
 
               <div class="field">
                 <label for="soundVolume">Sound volume</label>
-                <input id="soundVolume" name="soundVolume" type="number" min="0" max="65535" step="1" required />
+                <div class="volume-control">
+                  <input id="soundVolume" name="soundVolume" type="range" min="0" max="100" step="1" required />
+                  <output id="soundVolumeValue" class="volume-value" for="soundVolume">5%</output>
+                </div>
               </div>
             </div>
           </fieldset>
@@ -277,6 +299,8 @@
       const soundFileLabelEl = document.getElementById("soundFileLabel");
       const soundDirEl = document.getElementById("soundDir");
       const soundSelectedEl = document.getElementById("soundSelected");
+      const soundVolumeEl = document.getElementById("soundVolume");
+      const soundVolumeValueEl = document.getElementById("soundVolumeValue");
       let soundSource = "Internal";
       let defaultFiles = [];
       let defaultFolders = [];
@@ -318,6 +342,10 @@
         const hour = String(Number(alarm.time_hour) || 0).padStart(2, "0");
         const minute = String(Number(alarm.time_min) || 0).padStart(2, "0");
         return hour + ":" + minute;
+      }
+
+      function updateSoundVolumeValue() {
+        soundVolumeValueEl.value = soundVolumeEl.value + "%";
       }
 
       function renderAlarmList() {
@@ -378,7 +406,8 @@
         document.getElementById("snoozeMin").value = alarm.snooze_min ?? 10;
         setSoundSource(alarm.soundSource || (alarm.sound_in_SD ? "SD" : "Internal"), alarm.soundPath || "");
         document.getElementById("soundStartAt").value = alarm.soundStartAt ?? 0;
-        document.getElementById("soundVolume").value = alarm.soundVolume ?? 5;
+        soundVolumeEl.value = alarm.soundVolume ?? 5;
+        updateSoundVolumeValue();
 
         dayChecks.forEach((checkbox) => {
           const idx = Number(checkbox.dataset.day);
@@ -408,8 +437,8 @@
         if (!Number.isInteger(soundStartAt) || soundStartAt < 0 || soundStartAt > 65535) {
           throw new Error("Start offset must be between 0 and 65535 seconds");
         }
-        if (!Number.isInteger(soundVolume) || soundVolume < 0 || soundVolume > 65535) {
-          throw new Error("Sound volume must be between 0 and 65535");
+        if (!Number.isInteger(soundVolume) || soundVolume < 0 || soundVolume > 100) {
+          throw new Error("Sound volume must be between 0 and 100");
         }
 
         const soundPath = soundSource === "URL" ? soundUrlEl.value.trim() : selectedSoundPath;
@@ -549,6 +578,8 @@
           soundSelectedEl.textContent = "Selected: " + selectedSoundPath;
         }
       });
+
+      soundVolumeEl.addEventListener("input", updateSoundVolumeValue);
 
       sourceInternalBtn.addEventListener("click", () => {
         if (soundSource !== "Internal") setSoundSource("Internal", "");
