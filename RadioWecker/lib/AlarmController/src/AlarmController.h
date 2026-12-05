@@ -22,7 +22,7 @@ class AlarmController {
     uint8_t snooze_min;
     SoundController::SoundSource soundSource;
     String soundPath;
-    uint32_t soundStartAt;
+    int32_t soundStartAt;
     uint16_t soundVolume;
   };
 

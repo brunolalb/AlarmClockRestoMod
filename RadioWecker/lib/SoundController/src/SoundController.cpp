@@ -231,8 +231,32 @@ void SoundController::updateTask() {
           stopAudio();
 
           if (currentAudio_.source != SoundSource::URL) {
-
-            if (!audio_.connecttoFS(*currentAudio_.fs, currentAudio_.path.c_str(), currentAudio_.offset)) {
+            bool ret;
+            if (currentAudio_.offset < 0) {
+              // random offset
+              // to get the total duration of the audio file, we need to play it for a short while
+              // * set the volume to 0, 
+              // * let it play for a second, 
+              // * get the total duration, calculate the offset
+              // * set the offset and restore original volume
+              uint32_t totalDuration;
+              uint8_t volume = audio_.getVolume();
+              audio_.setVolume(0);
+              ret = audio_.connecttoFS(*currentAudio_.fs, currentAudio_.path.c_str());
+              for (uint8_t i = 0; i < 20; i++) {
+                audio_.loop();
+                vTaskDelay(pdMS_TO_TICKS(50));
+              }
+              totalDuration = audio_.getAudioFileDuration();
+              totalDuration -= totalDuration / 20; // 20% of margin to avoid reaching the end too soon
+              currentAudio_.offset = random(0, totalDuration);
+              audio_.setTimeOffset(currentAudio_.offset);
+              audio_.setVolume(volume);
+              Serial.println("sound: task: random offset: " + String(currentAudio_.offset) + "(total: " + String(totalDuration) + ")");
+            } else {
+              ret = audio_.connecttoFS(*currentAudio_.fs, currentAudio_.path.c_str(), currentAudio_.offset);
+            }
+            if (!ret) {
               Serial.println("sound: task: failed to start fs audio");
               break;
             } 
@@ -276,8 +300,8 @@ void SoundController::updateTask() {
 
 /// API
 
-bool SoundController::startAudio(const SoundSource source, const String path, String error, int8_t volume, const uint32_t offset) {
-  Serial.println("sound: startAudio: " + path + "(" + String(static_cast<uint8_t>(source)) + ")" + " volume: " + String(volume) + " offset: " + String(offset));
+bool SoundController::startAudio(const SoundSource source, const String path, String error, int8_t volume, const int32_t offset) {
+  Serial.println("sound: startAudio: " + path + "(" + String(static_cast<uint8_t>(source)) + ")" + " volume: " + String(volume) + "\% offset: " + String(offset) + "s");
   
   bool ok = startTrack(source, path, offset, error);
   if (!ok) {
@@ -328,7 +352,7 @@ bool SoundController::setVolume(const uint8_t volume, const bool lock) {
   return true;
 }
 
-bool SoundController::startTrack(const SoundSource source, const String path, const uint32_t offset, String error) {
+bool SoundController::startTrack(const SoundSource source, const String path, const int32_t offset, String error) {
   if (!ready_) {
     Serial.println("sound: startTrack: not ready");
     error = "sound not started";

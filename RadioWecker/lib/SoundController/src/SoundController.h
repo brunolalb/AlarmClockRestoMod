@@ -40,7 +40,7 @@ class SoundController {
     String path;
     SoundSource source;
     fs::FS* fs;
-    uint32_t offset;
+    int32_t offset;
     uint8_t volume_percent;
   };
 
@@ -58,7 +58,7 @@ class SoundController {
   static constexpr const int8_t DEFAULT_EFFECTS_VOLUME = 80;
 
   bool initialize();
-  bool startAudio(const SoundSource source, const String path, String error, int8_t volume = -1, const uint32_t offset = 0);
+  bool startAudio(const SoundSource source, const String path, String error, int8_t volume = -1, const int32_t offset = 0);
   bool stopAudio();
 
   /// old
@@ -98,7 +98,7 @@ class SoundController {
   void volumeTask();
 
   bool setVolume(const uint8_t volume, const bool lock = false);
-  bool startTrack(const SoundSource source, const String path, const uint32_t offset, String error);
+  bool startTrack(const SoundSource source, const String path, const int32_t offset, String error);
   
   /// old
 

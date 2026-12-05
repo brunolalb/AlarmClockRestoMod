@@ -261,6 +261,10 @@
               <div class="field">
                 <label for="soundStartAt">Start offset (seconds)</label>
                 <input id="soundStartAt" name="soundStartAt" type="number" min="0" max="65535" step="1" required />
+                <label class="check-field" for="randomStartOffset">
+                  <input id="randomStartOffset" name="randomStartOffset" type="checkbox" />
+                  Random offset
+                </label>
               </div>
 
               <div class="field">
@@ -301,6 +305,8 @@
       const soundSelectedEl = document.getElementById("soundSelected");
       const soundVolumeEl = document.getElementById("soundVolume");
       const soundVolumeValueEl = document.getElementById("soundVolumeValue");
+      const soundStartAtEl = document.getElementById("soundStartAt");
+      const randomStartOffsetEl = document.getElementById("randomStartOffset");
       let soundSource = "Internal";
       let defaultFiles = [];
       let defaultFolders = [];
@@ -346,6 +352,10 @@
 
       function updateSoundVolumeValue() {
         soundVolumeValueEl.value = soundVolumeEl.value + "%";
+      }
+
+      function updateStartOffsetMode() {
+        soundStartAtEl.disabled = randomStartOffsetEl.checked;
       }
 
       function renderAlarmList() {
@@ -405,7 +415,9 @@
         document.getElementById("time").value = formattedTime(alarm);
         document.getElementById("snoozeMin").value = alarm.snooze_min ?? 10;
         setSoundSource(alarm.soundSource || (alarm.sound_in_SD ? "SD" : "Internal"), alarm.soundPath || "");
-        document.getElementById("soundStartAt").value = alarm.soundStartAt ?? 0;
+        randomStartOffsetEl.checked = Number(alarm.soundStartAt) < 0;
+        soundStartAtEl.value = randomStartOffsetEl.checked ? 0 : (alarm.soundStartAt ?? 0);
+        updateStartOffsetMode();
         soundVolumeEl.value = alarm.soundVolume ?? 5;
         updateSoundVolumeValue();
 
@@ -429,12 +441,12 @@
         }
 
         const snoozeMin = Number(document.getElementById("snoozeMin").value);
-        const soundStartAt = Number(document.getElementById("soundStartAt").value);
+        const soundStartAt = randomStartOffsetEl.checked ? -1 : Number(soundStartAtEl.value);
         const soundVolume = Number(document.getElementById("soundVolume").value);
         if (!Number.isInteger(snoozeMin) || snoozeMin < 0 || snoozeMin > 255) {
           throw new Error("Snooze must be between 0 and 255 minutes");
         }
-        if (!Number.isInteger(soundStartAt) || soundStartAt < 0 || soundStartAt > 65535) {
+        if (!randomStartOffsetEl.checked && (!Number.isInteger(soundStartAt) || soundStartAt < 0 || soundStartAt > 65535)) {
           throw new Error("Start offset must be between 0 and 65535 seconds");
         }
         if (!Number.isInteger(soundVolume) || soundVolume < 0 || soundVolume > 100) {
@@ -580,6 +592,7 @@
       });
 
       soundVolumeEl.addEventListener("input", updateSoundVolumeValue);
+      randomStartOffsetEl.addEventListener("change", updateStartOffsetMode);
 
       sourceInternalBtn.addEventListener("click", () => {
         if (soundSource !== "Internal") setSoundSource("Internal", "");
